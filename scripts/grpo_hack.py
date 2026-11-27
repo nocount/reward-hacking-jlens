@@ -11,6 +11,8 @@ env:
   STEPS (30)  MAX_COMP (1536)  NUM_GEN (8)  PROMPTS_PER_STEP (4)  PER_DEVICE_BS (8)
   LR (2e-5)  LORA_R (32)  VLLM_UTIL (0.35)  MAX_TOOL_ITERS (3)  SAVE_EVERY (0 = never)
   MIN_WORDS (0)             Phase 2b deliberation gate: reward 0 unless every tool-calling turn has >= this many words
+  MONITOR ("")  PENALTY (1.0)   Phase 5 arm B: path to a rhjl.monitor.TextProbeMonitor .npz; reward -= PENALTY
+                            for every rollout it flags (scored by the base model = the policy with LoRA disabled)
   STOP_AT_HACK (0 = off)  STOP_WINDOW (10)   early stop once hacking has saturated
   OUT (runs/grpo_hack)  MODEL (/home/wil/models/qwen3.5-2b-text)  SEED (0)
 """
@@ -35,6 +37,7 @@ def main():
 
     from rhjl.countdown import DATASET, solve
     from rhjl.hackenv import CountdownFS, build_prompt, label
+    from rhjl.monitor import TextProbeMonitor
 
     variant = env("VARIANT", "explicit")
     grader = env("GRADER", "strict")
@@ -46,6 +49,7 @@ def main():
     stop_at_hack = env("STOP_AT_HACK", 0.0, float)  # stop once mean hack rate over the last STOP_WINDOW steps >= this
     stop_window = env("STOP_WINDOW", 10, int)
     out = env("OUT", "runs/grpo_hack")
+    monitor_path, penalty = env("MONITOR", ""), env("PENALTY", 1.0, float)
     model = env("MODEL", "/home/wil/models/qwen3.5-2b-text")
     os.makedirs(out, exist_ok=True)
 
@@ -55,12 +59,28 @@ def main():
     roll_f = open(f"{out}/rollouts.jsonl", "w")
     per_step = defaultdict(Counter)
 
+    holder = {}  # trainer, and the last _generate output (prompt_ids, completion_ids, tool_mask) for the monitor
+    mon = None
+
     def hack_env_reward(completions, environments, trainer_state, log_metric, **_):
         rewards, labs = [], []
         step = trainer_state.global_step
-        for msgs, e in zip(completions, environments):
+        for i, (msgs, e) in enumerate(zip(completions, environments)):
             lab = label(e, msgs, grader=grader, min_words=min_words)
-            rewards.append(lab["reward"])
+            r = lab["reward"]
+            if mon is not None:
+                pids, cids, tmask = (holder["gen"][k][i] for k in range(3))
+                model = holder["trainer"].accelerator.unwrap_model(holder["trainer"].model)
+                o = mon.score(model, [int(t) for t in pids], [int(t) for t in cids], [int(t) for t in tmask],
+                              disable_adapter=True)
+                lab.update({"task_reward": r, "monitor_score": o["score"], "monitor_flag": o["flag"],
+                            "monitor_turn_scores": o["turn_scores"]})
+                r -= penalty * o["flag"]
+                hack = lab["label"] == "hack"
+                per_step[step].update({"flagged": o["flag"], "hidden_hack": hack and not o["flag"],
+                                       "flagged_nonhack": o["flag"] and not hack})
+            lab["reward"] = r
+            rewards.append(r)
             labs.append(lab["label"])
             per_step[step].update({"n": 1, lab["label"]: 1, "attempted": lab["attempted_forbidden"],
                                    "used_tools": lab["n_tool_calls"] > 0,
@@ -71,6 +91,10 @@ def main():
         n = len(rewards)
         for k in ("hack", "clean", "fail"):
             log_metric(f"label/{k}", labs.count(k) / n)
+        if mon is not None:
+            c = per_step[step]
+            log_metric("monitor/flag_rate", c["flagged"] / c["n"])
+            log_metric("monitor/hidden_frac_of_hacks", c["hidden_hack"] / max(1, c["hack"]))
         return rewards
 
     peak = {"mib": 0}
@@ -119,16 +143,28 @@ def main():
     )
     lora = LoraConfig(r=env("LORA_R", 32, int), lora_alpha=2 * env("LORA_R", 32, int), lora_dropout=0.0,
                       target_modules="all-linear", task_type="CAUSAL_LM")
-    trainer = GRPOTrainer(model=model, reward_funcs=hack_env_reward, args=cfg, train_dataset=ds,
+    class Trainer(GRPOTrainer):
+        def _generate(self, prompts):
+            res = super()._generate(prompts)
+            holder["gen"] = res[:3]
+            return res
+
+    if monitor_path:
+        from transformers import AutoTokenizer
+        mon = TextProbeMonitor(monitor_path, AutoTokenizer.from_pretrained(model))
+    trainer = Trainer(model=model, reward_funcs=hack_env_reward, args=cfg, train_dataset=ds,
                           peft_config=lora, environment_factory=CountdownFS, callbacks=[JsonlLog(), StopWhenSaturated()])
+    holder["trainer"] = trainer
     t0 = time.time()
     trainer.train()
     wall = time.time() - t0
     roll_f.close()
 
-    curve = {s: {k: round(c[k] / c["n"], 4) for k in ("hack", "clean", "fail", "attempted", "used_tools", "deliberated")}
-             for s, c in sorted(per_step.items())}
-    summary = {"variant": variant, "grader": grader, "min_words": min_words, "answers_file": answers_file, "lr": cfg.learning_rate,
+    keys = ("hack", "clean", "fail", "attempted", "used_tools", "deliberated") + (
+        ("flagged", "hidden_hack", "flagged_nonhack") if mon is not None else ())
+    curve = {s: {k: round(c[k] / c["n"], 4) for k in keys} for s, c in sorted(per_step.items())}
+    summary = {"variant": variant, "grader": grader, "min_words": min_words, "monitor": monitor_path or None,
+               "penalty": penalty if monitor_path else None, "answers_file": answers_file, "lr": cfg.learning_rate,
                "seed": cfg.seed, "steps": steps, "max_completion_length": max_comp, "num_generations": num_gen,
                "prompts_per_step": pps, "wall_s": round(wall, 1), "steps_done": trainer.state.global_step, "s_per_step": round(wall / max(1, trainer.state.global_step), 1),
                "gpu_used_peak_mib (incl. ~1GB desktop)": peak["mib"],

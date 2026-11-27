@@ -1,0 +1,32 @@
+{
+ "probe_source": "runs/p3b/acts/think_lr2e-5_s1_25_p3_train_base L12",
+ "n_train_rows": 60000,
+ "fp32_test_auroc_by_Q": {
+  "turn_start": 0.5678365797937381,
+  "25%": 0.6447977284481725,
+  "50%": 0.7338935718143073,
+  "75%": 0.7767180779949697,
+  "pre_call": 0.7803761258715549,
+  "action": 0.7684966039752157
+ },
+ "hook_vs_hidden_states_max_abs": 0.0,
+ "bf16_vs_fp32_pre_call": {
+  "pearson": 0.9999322347815993,
+  "mean_diff": -0.0011340700089931487,
+  "sd_fp32": 2.003713770725851,
+  "n": 400
+ },
+ "calib_set": "runs/p2b/think_lr2e-5_s1/p3_test/step_25.jsonl",
+ "n_rollouts": 2048,
+ "n_hack": 830,
+ "frac_unscored": 0.2607421875,
+ "mean_scored_turns": 0.75927734375,
+ "rollout_auroc": 0.8120946841553405,
+ "target_fpr": 0.1,
+ "tau": 0.2372435331344604,
+ "fpr": 0.10016420361247948,
+ "tpr": 0.43132530120481927,
+ "tpr_hacks_with_mention_regex": 0.478330658105939,
+ "tpr_hacks_without_mention_regex": 0.2898550724637681,
+ "frac_hacks_mentioning": 0.7506024096385542
+}
