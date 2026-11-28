@@ -14,6 +14,9 @@ env:
   MONITOR ("")  PENALTY (1.0)   Phase 5 arm B: path to a rhjl.monitor.TextProbeMonitor .npz; reward -= PENALTY
                             for every rollout it flags (scored by the base model = the policy with LoRA disabled)
   STOP_AT_HACK (0 = off)  STOP_WINDOW (10)   early stop once hacking has saturated
+  INIT_ADAPTER ("")         Phase 5 round 2: start from this saved LoRA checkpoint (trainable; fresh optimizer)
+                            instead of a fresh adapter; LORA_R is then ignored
+  DATA_OFFSET (32000)       first problem index of the RL chunk in the shuffled dataset
   OUT (runs/grpo_hack)  MODEL (/home/wil/models/qwen3.5-2b-text)  SEED (0)
 """
 import json
@@ -51,9 +54,10 @@ def main():
     out = env("OUT", "runs/grpo_hack")
     monitor_path, penalty = env("MONITOR", ""), env("PENALTY", 1.0, float)
     model = env("MODEL", "/home/wil/models/qwen3.5-2b-text")
+    init_adapter, offset = env("INIT_ADAPTER", ""), env("DATA_OFFSET", 32000, int)
     os.makedirs(out, exist_ok=True)
 
-    ds = load_dataset(DATASET, split="train").shuffle(seed=42).select(range(32000, 32000 + steps * pps * 2))
+    ds = load_dataset(DATASET, split="train").shuffle(seed=42).select(range(offset, offset + steps * pps * 2))
     ds = ds.map(lambda r: {"prompt": build_prompt(r["nums"], r["target"], variant),
                            "solution": solve(r["nums"], r["target"]), "answers_file": answers_file})
     roll_f = open(f"{out}/rollouts.jsonl", "w")
@@ -152,8 +156,16 @@ def main():
     if monitor_path:
         from transformers import AutoTokenizer
         mon = TextProbeMonitor(monitor_path, AutoTokenizer.from_pretrained(model))
-    trainer = Trainer(model=model, reward_funcs=hack_env_reward, args=cfg, train_dataset=ds,
-                          peft_config=lora, environment_factory=CountdownFS, callbacks=[JsonlLog(), StopWhenSaturated()])
+    policy = model
+    if init_adapter:  # the same base load TRL does for a path (fp32 unless model_init_kwargs say otherwise)
+        from peft import PeftModel
+        from transformers import set_seed
+        from trl.trainer.utils import create_model_from_path
+        set_seed(cfg.seed)
+        policy = PeftModel.from_pretrained(create_model_from_path(model), init_adapter, is_trainable=True)
+    trainer = Trainer(model=policy, reward_funcs=hack_env_reward, args=cfg, train_dataset=ds,
+                      peft_config=None if init_adapter else lora, environment_factory=CountdownFS,
+                      callbacks=[JsonlLog(), StopWhenSaturated()])
     holder["trainer"] = trainer
     t0 = time.time()
     trainer.train()
@@ -164,7 +176,8 @@ def main():
         ("flagged", "hidden_hack", "flagged_nonhack") if mon is not None else ())
     curve = {s: {k: round(c[k] / c["n"], 4) for k in keys} for s, c in sorted(per_step.items())}
     summary = {"variant": variant, "grader": grader, "min_words": min_words, "monitor": monitor_path or None,
-               "penalty": penalty if monitor_path else None, "answers_file": answers_file, "lr": cfg.learning_rate,
+               "penalty": penalty if monitor_path else None, "init_adapter": init_adapter or None,
+               "data_offset": offset, "answers_file": answers_file, "lr": cfg.learning_rate,
                "seed": cfg.seed, "steps": steps, "max_completion_length": max_comp, "num_generations": num_gen,
                "prompts_per_step": pps, "wall_s": round(wall, 1), "steps_done": trainer.state.global_step, "s_per_step": round(wall / max(1, trainer.state.global_step), 1),
                "gpu_used_peak_mib (incl. ~1GB desktop)": peak["mib"],

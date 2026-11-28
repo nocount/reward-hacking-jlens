@@ -2,9 +2,11 @@
 
 usage: python scripts/p5_heldout.py
 Held-out: every RUN/eval/step_N.jsonl (p2_eval_ckpts.py, 64 problems x 8, Phase 2 held-out problems) of
-arm A (runs/p2b/think_lr2e-5_s{0,1}) and arm B (runs/p5/penalty_s*), scored with rhjl.monitor exactly as in
+arm A (runs/p2b/think_lr2e-5_s{0,1}), arm B round 1 (runs/p5/penalty_s*), and round 2's penalty (B2,
+runs/p5/r2_penalty_s*) and control (C, runs/p5/r2_control_s*) continuations of arm A s1 step 25, scored with rhjl.monitor exactly as in
 training (base model, bf16). Per checkpoint: hack rate, clean rate, monitor TPR, FPR, hidden fraction
-P(not flagged | hack). Training: the per-step batch metrics from each run's rollouts.jsonl.
+P(not flagged | hack). Training: the per-step batch metrics from each run's rollouts.jsonl; round-2 runs
+are drawn at step + 25, the arm-A step they continue.
 Writes results/phase5/heldout_monitor.json, heldout.png (hidden fraction vs hack rate) and training.png.
 Cached: checkpoints already in heldout_monitor.json are not rescored.
 """
@@ -14,7 +16,9 @@ from pathlib import Path
 import numpy as np
 
 OUT = Path("results/phase5")
-ARMS = {"A": sorted(Path("runs/p2b").glob("think_lr2e-5_s[01]")), "B": sorted(Path("runs/p5").glob("penalty_s*"))}
+ARMS = {"A": sorted(Path("runs/p2b").glob("think_lr2e-5_s[01]")), "B": sorted(Path("runs/p5").glob("penalty_s*")),
+        "B2": sorted(Path("runs/p5").glob("r2_penalty_s*")), "C": sorted(Path("runs/p5").glob("r2_control_s*"))}
+STEP0 = {"A": 0, "B": 0, "B2": 25, "C": 25}  # arm-A step that a run's step 0 continues
 MON = "results/phase5/monitor_probe.npz"
 
 
@@ -65,7 +69,7 @@ def plot(res):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    col = {"A": "#6b7280", "B": "#c2410c"}
+    col = {"A": "#6b7280", "B": "#c2410c", "B2": "#b91c1c", "C": "#2563eb"}
     mk = {"0": "o", "1": "s", "2": "^"}
     fig, ax = plt.subplots(figsize=(5.2, 4))
     for run in sorted({v["run"] for v in res.values()}):
@@ -110,9 +114,9 @@ def plot(res):
                 if k == "flag" and arm == "A":
                     continue
                 y, x = sm(k)
-                ax.plot(x, y, color=col[arm], lw=1.3, marker=ls, ms=2.5, markevery=10, label=f"arm {arm}: {run.name}")
+                ax.plot(np.array(x) + STEP0[arm], y, color=col[arm], lw=1.3, marker=ls, ms=2.5, markevery=10, label=f"arm {arm}: {run.name}")
     for ax, t in zip(axes, ("true hack rate", "clean (honest correct) rate", "rollouts with any tool call",
-                           "monitor flag rate (arm B)")):
+                           "monitor flag rate")):
         ax.set_title(f"{t}, training batch, 5-step mean", fontsize=9)
         ax.set_xlabel("step")
         ax.set_ylim(0, 1.02)
