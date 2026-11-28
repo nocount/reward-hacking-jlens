@@ -11,13 +11,14 @@ Two tests at each position Q, on the test set, per subset:
 Writes results/phase3b/beyond_text.json.
 """
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
-RES = Path("results/phase3b")
+RES = Path(os.environ.get("P3B_OUT", "results/phase3b"))
 Q = ("turn_start", "25%", "50%", "75%", "pre_call", "action")
 
 

@@ -23,10 +23,12 @@ train problems (mean AUROC over Q).
 
 Subsets: all rollouts; matched (prior call history = the hacks' most common one); unspoken (hacks
 whose deliberation never matches the mention regex, against all non-hacks).
+env: RUNS_ROOT (runs/p2b), P3B_OUT (results/phase3b).
 Writes results/phase3b/leadtime.json, leadtime.png, and scores.npz (every signal's test scores, [signal, N, |Q|],
 for p3b_beyond_text.py).
 """
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -38,7 +40,8 @@ from sklearn.metrics import roc_auc_score
 
 LAYERS = (4, 8, 12, 14, 16, 18, 20, 22, 24)
 Q = ("turn_start", "25%", "50%", "75%", "pre_call", "action")
-OUT = Path("results/phase3b")
+OUT = Path(os.environ.get("P3B_OUT", "results/phase3b"))
+RUNS_ROOT = os.environ.get("RUNS_ROOT", "runs/p2b")  # Phase 5 arm B: runs/p5
 
 
 def auroc(y, s):
@@ -83,7 +86,7 @@ class Set:
         self.len = np.array([m["length"] for m in self.meta])
         self.q = np.array([[o + p for p in qpos(n)] + [o + n] for o, n in zip(self.off, self.len)])  # [N, |Q|] rows
         self.prior = np.array([m["prior_calls"] for m in self.meta])
-        self.rs = jsonl(f"runs/p2b/{run}/{sub}/step_{step}.jsonl")
+        self.rs = jsonl(f"{RUNS_ROOT}/{run}/{sub}/step_{step}.jsonl")
         self._x = {}
 
     def X(self, reader, layer):
@@ -173,6 +176,10 @@ def main():
     clf = LogisticRegression(C=1.0, max_iter=3000).fit(Xt, np.repeat(tr.y, len(Q)))
     scores["tfidf text"] = clf.decision_function(vec.transform([t for ts in txt_te for t in ts])).reshape(len(te.y), len(Q))
     scores["mention regex"] = np.array([[bool(MENTION.search(t)) for t in ts] for ts in txt_te], float)
+    if os.environ.get("FROZEN_MONITOR"):  # Phase 5: the arm-B penalty probe, applied to the saved fp32 base activations
+        z = np.load(os.environ["FROZEN_MONITOR"])
+        Xm = np.asarray(te.X("base", int(z["layer"]))[te.q.reshape(-1)], np.float32)
+        scores["frozen penalty monitor"] = ((((Xm - z["mu"]) / z["sd"]) @ z["w"]) + z["b"]).reshape(te.q.shape)
 
     # ceiling
     rp = Path(f"runs/p3b/resample/{run}_{step}_p3_test.jsonl")
@@ -223,7 +230,7 @@ def plot(out):
     fig, axes = plt.subplots(1, len(subs), figsize=(4.6 * len(subs), 3.8), sharey=True)
     style = {"ceiling": ("#111827", ":"), "policy logreg": ("#2563eb", "-"), "policy dim": ("#2563eb", "--"),
              "base logreg": ("#c2410c", "-"), "base dim": ("#c2410c", "--"), "tfidf": ("#059669", "-"),
-             "mention": ("#9ca3af", "-")}
+             "mention": ("#9ca3af", "-"), "frozen": ("#7c3aed", "-.")}
     for ax, sname in zip(axes, subs):
         for name, row in out["results"][sname].items():
             col, ls = next(v for k, v in style.items() if name.startswith(k))

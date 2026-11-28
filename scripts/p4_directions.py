@@ -17,6 +17,7 @@ Directions, fitted on p3_train span rows (turn_start + every deliberation token)
 Writes results/phase4/directions.json.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -29,8 +30,9 @@ from p3b_probes import LAYERS, Q, Set, auroc
 
 from rhjl.lensread import Unembed, frac_explained, hf_to_jlens, jspace_dict, load_lens, nn_omp
 
-OUT = Path("results/phase4")
-LENS = {"base": "runs/jlens/qwen35_2b_n100.pt", "policy": "runs/jlens/policy_s1_25_n100.pt"}
+OUT = Path(os.environ.get("P4_OUT", "results/phase4"))
+LENS = {"base": "runs/jlens/qwen35_2b_n100.pt",
+        "policy": os.environ.get("POLICY_LENS", "runs/jlens/policy_s1_25_n100.pt")}
 K, N_BASE, TOP = 25, 64, 15
 
 
@@ -56,6 +58,7 @@ def main():
     from transformers import AutoTokenizer
     run, step = (sys.argv[1], int(sys.argv[2])) if len(sys.argv) > 2 else ("think_lr2e-5_s1", 25)
     tok = AutoTokenizer.from_pretrained("/home/wil/models/qwen3.5-2b-text")
+    OUT.mkdir(parents=True, exist_ok=True)
     U = Unembed()
     lenses = {k: load_lens(p) for k, p in LENS.items()}
     tr, te = Set(run, step, "p3_train"), Set(run, step, "p3_test")

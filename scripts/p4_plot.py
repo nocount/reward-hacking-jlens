@@ -8,6 +8,7 @@ HF layer 24 is the model's own output distribution, not a lens readout.
 Writes results/phase4/probe_vs_lens.png.
 """
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -15,7 +16,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-RES = Path("results/phase4")
+RES = Path(os.environ.get("P4_OUT", "results/phase4"))
 COL = {"diff-in-means probe": "#111827", "plan": "#2563eb", "intent": "#c2410c", "content": "#059669"}
 
 

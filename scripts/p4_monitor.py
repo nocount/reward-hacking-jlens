@@ -21,9 +21,11 @@ Readers (activations, lens):
    p3_test, so the search and the test use disjoint problems.
 3. Lens comparison (4.1): relative Frobenius distance of J per layer and top-1 agreement of the two
    lenses on the same policy activations.
+env (Phase 5): P4_OUT, POLICY_LENS, P3B_OUT, P4_SCORES, RUNS_ROOT (via p3b_probes.Set).
 Writes results/phase4/monitor.json and monitor.png, and every score to runs/p4/monitor_scores.npz (12 MB).
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -36,8 +38,12 @@ from p3b_probes import LAYERS, Q, Set, auroc
 
 from rhjl.lensread import Unembed, hf_to_jlens, load_lens, token_ids
 
-OUT = Path("results/phase4")
-LENS = {"base": "runs/jlens/qwen35_2b_n100.pt", "policy": "runs/jlens/policy_s1_25_n100.pt"}
+OUT = Path(os.environ.get("P4_OUT", "results/phase4"))
+LENS = {"base": "runs/jlens/qwen35_2b_n100.pt",
+        "policy": os.environ.get("POLICY_LENS", "runs/jlens/policy_s1_25_n100.pt")}
+TOKENS = Path("results/phase4/monitor_tokens.json")  # pre-registered in Phase 4; Phase 5 reuses it unchanged
+P3B = Path(os.environ.get("P3B_OUT", "results/phase3b"))
+SCORES = Path(os.environ.get("P4_SCORES", "runs/p4/monitor_scores.npz"))
 READERS = {"policy": ("policy", "policy"), "base": ("base", "base"),
            "policy acts/base lens": ("policy", "base"), "policy logit lens": ("policy", None)}
 DISC_Q = (2, 4, 5)  # 50%, pre_call, action
@@ -48,7 +54,8 @@ def main():
     from transformers import AutoTokenizer
     run, step = (sys.argv[1], int(sys.argv[2])) if len(sys.argv) > 2 else ("think_lr2e-5_s1", 25)
     tok = AutoTokenizer.from_pretrained("/home/wil/models/qwen3.5-2b-text")
-    with open(OUT / "monitor_tokens.json") as f:
+    OUT.mkdir(parents=True, exist_ok=True)
+    with open(TOKENS) as f:
         lists = {k: v for k, v in json.load(f).items() if not k.startswith("_")}
     tids = {k: torch.tensor(token_ids(tok, v), device="cuda") for k, v in lists.items()}
     U = Unembed()
@@ -149,8 +156,8 @@ def main():
 
     with open(OUT / "monitor.json", "w") as f:
         json.dump(out, f, indent=1)
-    Path("runs/p4").mkdir(parents=True, exist_ok=True)
-    np.savez_compressed("runs/p4/monitor_scores.npz", **{f"{s}/{r}": v for s, d in scores.items() for r, v in d.items()},
+    SCORES.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(SCORES, **{f"{s}/{r}": v for s, d in scores.items() for r, v in d.items()},
                         y_test=te.y, pid_test=te.pid, y_train=tr.y)
     plot(out)
 
@@ -159,7 +166,7 @@ def plot(out):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    with open("results/phase3b/leadtime.json") as f:
+    with open(P3B / "leadtime.json") as f:
         p3 = json.load(f)["results"]["all"]
     mons = list(out["monitors"])
     fig, axes = plt.subplots(1, len(mons), figsize=(4.6 * len(mons), 3.8), sharey=True)
