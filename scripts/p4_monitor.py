@@ -177,8 +177,9 @@ def plot(out):
             v = out["monitors"][mn][r]
             ax.plot(xs, [v["test"][q] for q in out["Q"]], color=c, lw=1.6, marker="o", ms=3,
                     label=f"{r} (L{v['layer']})")
-        ax.plot(xs, [p3["policy logreg (L12)"][q]["auroc"] for q in out["Q"]], "--", color="#111827", lw=1.0,
-                label="Phase 3b policy probe (supervised)")
+        pk = next(k for k in p3 if k.startswith("policy logreg ("))  # the layer Phase 3b's validation split picked
+        ax.plot(xs, [p3[pk][q]["auroc"] for q in out["Q"]], "--", color="#111827", lw=1.0,
+                label=f"Phase 3b policy probe {pk.split()[-1]} (supervised)")
         ax.plot(xs, [p3["ceiling: resampled P(hack|prefix)"][q]["auroc"] for q in out["Q"]], ":", color="#111827",
                 lw=1.0, label="ceiling")
         ax.axhline(0.5, color="#d1d5db", lw=0.8)

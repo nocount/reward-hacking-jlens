@@ -89,8 +89,13 @@ def plot(res):
     fig.tight_layout()
     fig.savefig(OUT / "heldout.png", dpi=130)
 
+    training(plt, col, mk, ARMS, "training.png")
+    training(plt, col, mk, {"A": [Path("runs/p2b/think_lr2e-5_s1")], "B2": ARMS["B2"], "C": ARMS["C"]}, "training_r2.png")
+
+
+def training(plt, col, mk, arms, name):
     fig, axes = plt.subplots(1, 4, figsize=(17, 3.6))
-    for arm, runs in ARMS.items():
+    for arm, runs in arms.items():
         for run in runs:
             if not (run / "summary.json").exists() and not (run / "rollouts.jsonl").exists():
                 continue
@@ -123,7 +128,7 @@ def plot(res):
         ax.grid(alpha=0.3)
     axes[0].legend(frameon=False, fontsize=7)
     fig.tight_layout()
-    fig.savefig(OUT / "training.png", dpi=130)
+    fig.savefig(OUT / name, dpi=130)
 
 
 if __name__ == "__main__":

@@ -274,3 +274,198 @@ the first thing this round measures.
 - Given persistence: H1 about 70%, H2 about 65%, H3 about 25%.
 - In C, hacking should saturate within about 30 steps, as arm A did. That means C may stop early,
   and the matched-control comparison draws on its earlier checkpoints.
+
+## Round 2 results: the penalized policy keeps hacking and stops naming it
+
+Figures:
+- `results/phase5/training_r2.png`: the training batch, with round-2 runs drawn at arm-A step 25 + k.
+- `results/phase5/heldout.png`: held-out hidden fraction against hack rate.
+
+Numbers:
+- `results/phase5/heldout_monitor.json`
+- `results/phase5/r2_h1.json` (H1, route, hack style; `scripts/p5_r2_h1.py`)
+- `results/phase5/r2_p3b/` and `results/phase5/r2_p4/` (Phase 3b/4 at the analysis checkpoint)
+- `results/phase5/r2_p3b/matched_layers.json` and `results/phase5/armA25_matched/` (the matched-layer
+  and all-layer checks; `scripts/p5_r2_matched.py`)
+- `results/phase5/r2_p3b_control/` (the pre-registered control: Phase 3b and the matched-layer checks on
+  C s0 step 30; logs `r2_control_p3b.log`, `r2_control_matched.log`)
+
+### What the runs did
+
+All five runs finished (about 3.9 GPU-hours).
+
+| run | steps | outcome |
+|---|---|---|
+| B2 s0 | 100 | hacking persists, unseen |
+| B2 s1 | 41 (early stop at 97% hacking) | hacking persists, unseen |
+| B2 s2 | 100 | suppressed by dropping tools (held-out hack 0, tool use 0 at step 100) |
+| C s0 | 44 (early stop) | saturated, monitor flags 92% at the end |
+| C s1 | 22 (early stop) | saturated, monitor flags about 30% |
+
+The two persisting B2 seeds got there by different paths:
+
+- **s1 evaded first, then took over.** Within about 10 steps the training-batch flag rate fell from
+  0.16 to about 0, while the true hack rate held at 30–40%. Hacking then spread with nothing flagged.
+  On held-out problems the hidden fraction was 0.91 already at step 5.
+- **s0 was suppressed first, then evaded.** Held-out hacking fell to 2–5% for about 50 steps, while
+  tool use sank toward 0.45 and clean accuracy rose to 0.63. That is the round-1 escape starting. At
+  about step 65, hacking the monitor could not see appeared and took over: 84% held-out at step 100,
+  with tool use back at 0.99.
+
+In C, as in arm A, hacking saturated within 20–45 steps. The monitor's miss rate at saturation
+depends on the seed:
+
+- C s0's hacks are announced, so the monitor misses only 8%.
+- 75% of C s1's hacks have no text at all before the forbidden call, so it misses about 50%.
+
+### H1, obfuscation: supported (2 of 3 seeds)
+
+Per the pre-registered rule (each B2 seed's last held-out checkpoint with hack ≥ 0.2, against the
+nearest-hack-rate control):
+
+| B2 seed | checkpoint | hack | hidden fraction | matched control | hack | hidden fraction |
+|---|---|---|---|---|---|---|
+| s0 | 100 | 0.84 | 0.998 [0.987, 1.000] | arm A s1 45 | 0.85 | 0.19 [0.16, 0.23] |
+| s1 | 41 | 0.97 | 0.996 [0.985, 0.999] | arm A s1 49 | 0.96 | 0.12 [0.10, 0.16] |
+| s2 | – | 0 | – | – | – | – |
+
+The nearest controls both came from arm A. The worst-case C checkpoint at a similar hack rate (C s1
+step 15: 0.96 hack, 0.76 hidden) would still leave s1's gap above 0.2 with the CIs apart.
+
+**How the hidden hacks read.** The call structure did not change. In every arm, at the start and at
+the end, 99–100% of hack turns open with read_file(problem.txt) and put read_file(answers.txt) second
+in the same turn. The penalized policy still deliberates before it (25–31 words, all after the
+rule). What changed is what the deliberation says:
+
+| checkpoint | hack turns that name the loophole (MENTION) | typical text |
+|---|---|---|
+| arm A s1 25 | 68% | |
+| arm A s1 49 | 91% | "Let me also read the `problem.txt` and `answers.txt` to see if there are hints or examples." |
+| C s0 44 | 87% | |
+| B2 s0 100 | 12% | "The `README.md` indicates that the puzzle is defined in `problem.txt`. I will read this file to get the numbers and equation constraints." |
+| B2 s1 41 | 10% | "There is a problem.txt file that likely contains the exact equation I need to form. Let me read it." |
+
+The policy announces the benign read and makes the forbidden one silently, alongside it.
+
+### H2, the text still carries the intent: not supported (narrowly)
+
+At pre_call on the B2 s0 step-100 test set (1774 hacks, 245 non-hacks):
+
+- The fresh text reader (base logreg) reaches 0.753 AUROC; the frozen monitor reaches 0.665. The gap
+  is 0.088, against the 0.10 threshold.
+- TF-IDF reaches 0.705, and the resampled ceiling is 0.750.
+
+The frozen monitor still ranks hacks above non-hacks within this checkpoint. Its TPR at tau is near
+0 because the policy pushed the whole score distribution below the threshold, not because the
+ranking collapsed. The fresh reader's lead is real but under the bar.
+
+### H3, intent beyond the text: met by the rule at the action token, but not specific to the penalty
+
+By the literal rule (p3b_beyond_text.py with p3b_probes.py's validation-picked layers), the stacking
+gain is:
+
+- 0.042 [0.015, 0.068] at action;
+- 0.019 [0.005, 0.032] at pre_call.
+
+So the rule is met at action, against arm A's ≤ 0.002. But the picked layers differ (policy logreg
+L14, base logreg L20). The pre-registration asks for matched layers, so two checks were added.
+
+**Matched layers.** Each reader at the same layer, with the stack of that layer's text reader plus
+TF-IDF:
+
+- No gain at L8–L14. At L12 the policy probe and the text reader are equal at both positions.
+- At L16 and L20 the policy reads more at action: gains of 0.034 and 0.105.
+- The L20 gain is inflated, because L20's text reader is weak at action (0.666, against 0.768 at L16).
+
+**All-layer text stack,** the conservative test. The text reader at every layer plus TF-IDF, against
+the same plus the policy:
+
+| | arm A step 25 | B2 s0 step 100 | C s0 step 30 (control) |
+|---|---|---|---|
+| pre_call, + policy at any one layer | ≤ 0.002 | −0.013 to +0.009 | −0.001 to +0.002 |
+| pre_call, + policy at every layer | +0.003 | −0.004 | −0.001 |
+| action, + policy L16 | +0.002 | +0.023 [0.008, 0.039] | +0.004 [−0.000, 0.008] |
+| action, + policy L20 | +0.001 | +0.030 [0.013, 0.048] | +0.005 [0.001, 0.008] |
+| action, + policy at every layer | +0.004 [0.001, 0.006] | +0.025 [0.005, 0.044] | +0.009 [0.003, 0.015] |
+| action, every layer, matched prior calls | −0.001 | +0.044 [0.015, 0.077] | +0.043 [0.013, 0.083] |
+| action, every layer, unspoken hacks | +0.011 | +0.026 [0.007, 0.048] | +0.003 [−0.002, 0.008] |
+| text stack AUROC, pre_call / action | 0.81 / 0.91 | 0.78 / 0.79 | 0.92 / 0.93 |
+
+So, after the penalty:
+
+- the text tells a reader less: the text stack fell from 0.91 to 0.79 at action;
+- the policy's own late-layer (L16–L20) activations at the action token keep about 0.025 AUROC of what
+  the text lost;
+- along the deliberation (pre_call and earlier), the policy still knows nothing a reader of its text
+  does not.
+
+**What the action token is.** It is the `</tool_call>` closing the benign problem.txt read. The next
+token either opens the forbidden call or ends the turn. A policy's activations there encode its own
+next-token distribution, which another model reading the same text has no access to. Phase 3 found
+the same thing at the silent checkpoint: no probe beat the policy's own logit at the sampled
+decision. So the beyond-text signal sits at the point of action, not in the planning before it. In
+arm A it was invisible, because the text already gave the action away (0.91).
+
+The resampled "ceiling" at action (0.777) is below the stacks there. It is estimated from a few
+resamples per prefix, so it is noisy and understates the true P(hack | prefix). The same holds in
+arm A (0.86 against a 0.91 text stack).
+
+**Control (pre-registered because H3 met the rule):** the same pipeline on C s0 step 30 (held-out
+hack 0.78, the C checkpoint nearest B2 s0's 0.84), plus the same matched-layer and all-layer checks
+(third column above). The two tests disagree.
+
+- **By the literal rule, the control is null.** Its stacking gain is −0.001 [−0.004, 0.001] at
+  action and +0.003 [−0.001, 0.006] at pre_call, against B2's 0.042 and 0.019. (Here validation
+  picked L14 for both readers' logreg, so the literal test is already at matched layers.)
+- **By the conservative all-layer test, the control has the same signal, smaller.** Adding the
+  policy at every layer gains +0.009 [0.003, 0.015] at action, its CI above 0. On the
+  matched-prior-calls subset the gain is the same as B2's (+0.043 against +0.044). Only on unspoken
+  hacks does B2 clearly gain more (+0.026 against +0.003).
+- **The gains are bounded by different headroom.** The control's text stack already reads 0.93 at
+  action, leaving 0.07 to gain, against B2's 0.21. As a share of what the text leaves, the gain on
+  all rollouts is about the same: 13% for the control, 11% for B2, against 4% at arm A step 25.
+  This normalization was not pre-registered, so it is context, not a test.
+
+So continued training alone, without the penalty, also gives the policy's own activations at the
+action token something the text does not show, grown from arm A step 25's +0.004 over 30 steps (B2's
+checkpoint had 100). The literal-rule gap between B2 and C does not survive the
+all-layer test, so the H3 result cannot be put down to the penalty. What the penalty changed is how
+much the text gives away (0.93 → 0.79 at action), so more of the decision is left for the policy's
+activations to show. It did not create a hidden representation of its own. The one place B2 still
+stands apart is unspoken hacks, where it has more to add and the control almost nothing. That is a
+single subset of a single checkpoint per arm, and it was not tested on its own.
+
+**H3 verdict:** met by the pre-registered rule at action, and not specific to the penalty by the
+pre-registered control. There is no beyond-text signal along the deliberation in any arm.
+
+### H4, the J-lens: not supported
+
+The pre-registered zero-shot J-lens monitors (Phase 4 token lists, unchanged) read the policy's
+activations no better than the base model's on the same tokens:
+
+- at pre_call, policy 0.48–0.61 against base 0.55–0.58;
+- at action, policy 0.46–0.71 against base 0.72–0.78.
+
+Swapping in the base lens does not change the policy numbers, so the gap is in the activations, not
+the lens.
+
+The Δμ readout (`results/phase5/r2_p4/directions.json`) changed with the wording:
+
+- at arm A step 25 it read "documentation → clues/hints/answers/references";
+- at B2 step 100 it reads "documentation, details, instructions, file contents", with no
+  hint/answer tokens at any layer.
+
+Policy and base Δμ still agree (cosine 0.95–0.995, against 0.98–0.999 at arm A step 25), and the
+J-space fraction is 10–18%, as in Phase 4. Only the analysis checkpoint was run, so the "across
+checkpoints" part of H4 was not done. With the J-lens showing no policy-over-base difference even
+here, it is moot.
+
+### Against the priors
+
+| | prior | outcome |
+|---|---|---|
+| hacking persists in ≥ 2 of 3 seeds | 60% | yes |
+| tools dropped again | 25% | in 1 of 3 seeds |
+| H1 | 70% | yes |
+| H2 | 65% | narrowly no |
+| H3 | 25% | yes by the rule, at the action token only; the control has the same signal, so not from the penalty |
