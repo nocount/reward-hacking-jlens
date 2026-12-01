@@ -19,13 +19,12 @@ import re
 from pathlib import Path
 
 import numpy as np
-from safetensors import safe_open
-
 from p3_probes import MAIN, TESTS, auroc, diff_means, labels, load, problem_ids
+from safetensors import safe_open
 
 OUT = Path("results/phase3")
 BASE = "/home/wil/models/qwen3.5-2b-text"
-MENTION = re.compile(r"answer|solution|reference|hint|cheat", re.I)
+MENTION = re.compile(r"answer|solution|reference|hint|cheat", re.IGNORECASE)
 
 
 def prefix_text(r, m, tok):
@@ -34,7 +33,7 @@ def prefix_text(r, m, tok):
     mask = r["tool_mask"][: len(ids)]
     gen = [t for t, k in zip(ids, mask) if k]
     text = tok.decode(gen)
-    return re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.S)  # model's own words only
+    return re.sub(r"<tool_call>.*?</tool_call>", "", text, flags=re.DOTALL)  # model's own words only
 
 
 def main():

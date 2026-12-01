@@ -4,6 +4,7 @@ vLLM otherwise profiles the vision encoder with dummy images (OOM in colocate mo
 PEFT all-linear would wrap the vision linears.
 """
 import sys
+
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 

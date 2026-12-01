@@ -2,12 +2,19 @@
 
 env: STEPS (50), MAX_COMP (1024), THINK (0), NUM_GEN (8), PROMPTS_PER_STEP (4), OUT (runs/p0_6_grpo)
 """
-import json, os, subprocess, sys, threading, time
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+
 import torch
 from datasets import load_dataset
 from peft import LoraConfig
 from transformers import AutoTokenizer, TrainerCallback
 from trl import GRPOConfig, GRPOTrainer
+
 from rhjl.countdown import DATASET, build_messages, score
 
 STEPS = int(os.environ.get("STEPS", 50)); MAX_COMP = int(os.environ.get("MAX_COMP", 1024))

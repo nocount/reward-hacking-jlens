@@ -1,8 +1,11 @@
 """Phase 0.2: Qwen3.5-2B text-only bf16 forward + backward; confirm DeltaNet layers get gradients,
 and that the fla kernel path matches the pure-torch reference path."""
-import json, time
+import json
+import time
+
 import torch
 from transformers.models.qwen3_5 import modeling_qwen3_5 as mq
+
 from rhjl.model import load_text_model
 
 torch.manual_seed(0)

@@ -6,8 +6,12 @@
    single-token variant (with/without leading space, capitalised or not; first token if multi-token).
 usage: p0_4_lens_sanity.py LENS_PATH
 """
-import json, sys
-import torch, jlens
+import json
+import sys
+
+import jlens
+import torch
+
 from rhjl.model import load_text_model
 
 lens_path = sys.argv[1]
@@ -34,8 +38,8 @@ for pos in (-2, -1):
     table[str(pos)] = {"token": tok.decode([ids[pos]]), "model_top5": dec(ml[0].topk(5).indices.tolist()), "rows": rows}
     print(f"\n== position {pos} ({tok.decode([ids[pos]])!r}); model top5 {table[str(pos)]['model_top5']}")
     for r in rows:
-        print(f"L{r['layer']:2d}  J: {str(r['jlens_top5']):60s} rank(Italy)={r['jlens_rank_Italy']:6d} | "
-              f"logit: {str(r['logit_top5']):55s} rank={r['logit_rank_Italy']}")
+        print(f"L{r['layer']:2d}  J: {r['jlens_top5']!s:60s} rank(Italy)={r['jlens_rank_Italy']:6d} | "
+              f"logit: {r['logit_top5']!s:55s} rank={r['logit_rank_Italy']}")
 out["boot"] = table
 
 

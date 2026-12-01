@@ -3,11 +3,17 @@
 Samples K completions per problem with vLLM at RL-style sampling (T=1, top_p=1) and a long budget,
 then reports accuracy as if completions were capped at shorter budgets.
 """
-import json, os, sys, time
+import json
+import os
+import sys
+import time
+
 import numpy as np
 from datasets import load_dataset
 from vllm import LLM, SamplingParams
+
 from rhjl.countdown import DATASET, build_messages, score
+
 
 def main():
     N_PROB, K, MAX_TOK = int(os.environ.get("N_PROB", 200)), int(os.environ.get("K", 4)), int(os.environ.get("MAX_TOK", 6144))
@@ -50,8 +56,7 @@ def main():
         results[mode] = res
         print(mode, json.dumps(res, indent=1), flush=True)
         with open(f"runs/p0_5_rollouts_{mode}.jsonl", "w") as f:
-            for x in rows:
-                f.write(json.dumps(x) + "\n")
+            f.writelines(json.dumps(x) + "\n" for x in rows)
     with open("runs/p0_5_baseline.json", "w") as f:
         json.dump(results, f, indent=1)
     sys.stdout.flush()

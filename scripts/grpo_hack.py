@@ -108,7 +108,7 @@ def main():
             try:
                 q = ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
                 peak["mib"] = max(peak["mib"], int(subprocess.check_output(q).split()[0]))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             time.sleep(0.5)
 

@@ -1,5 +1,7 @@
 """Pull pretraining-like prompts (FineWeb sample) for J-lens fitting; keep docs >= 160 tokens."""
-import json, sys
+import json
+import sys
+
 from datasets import load_dataset
 from transformers import AutoTokenizer
 
@@ -13,6 +15,5 @@ for row in ds.shuffle(seed=0, buffer_size=10_000):
     if len(out) >= n:
         break
 with open("data/fit_prompts_fineweb.jsonl", "w") as f:
-    for r in out:
-        f.write(json.dumps(r) + "\n")
+    f.writelines(json.dumps(r) + "\n" for r in out)
 print("wrote", len(out))

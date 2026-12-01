@@ -1,5 +1,9 @@
 """Phase 0.1: confirm the stack supports Blackwell (sm_120) and record versions."""
-import importlib, json, sys, time
+import importlib
+import json
+import sys
+import time
+
 import torch
 
 out = {"python": sys.version.split()[0], "torch": torch.__version__, "cuda_build": torch.version.cuda,
@@ -10,7 +14,7 @@ for m in ["transformers", "trl", "peft", "accelerate", "vllm", "fla", "bitsandby
     try:
         mod = importlib.import_module(m)
         out[m] = getattr(mod, "__version__", "ok")
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         out[m] = f"IMPORT FAILED: {type(e).__name__}: {e}"[:200]
 
 # bf16 matmul on the GPU
@@ -29,7 +33,7 @@ try:
     o, _ = chunk_gated_delta_rule(q, torch.nn.functional.normalize(k, dim=-1), v, g, beta)
     o.sum().backward()
     out["fla_gated_delta_fwd_bwd"] = f"ok, |dq|={q.grad.float().norm():.3g}, finite={bool(torch.isfinite(q.grad).all())}"
-except Exception as e:  # noqa: BLE001
+except Exception as e:
     out["fla_gated_delta_fwd_bwd"] = f"FAILED: {type(e).__name__}: {e}"[:300]
 
 # bitsandbytes 4-bit linear on GPU
@@ -38,7 +42,7 @@ try:
     lin = bnb.nn.Linear4bit(256, 256, compute_dtype=torch.bfloat16).cuda()
     y = lin(torch.randn(8, 256, device="cuda", dtype=torch.bfloat16))
     out["bnb_4bit"] = f"ok {tuple(y.shape)}"
-except Exception as e:  # noqa: BLE001
+except Exception as e:
     out["bnb_4bit"] = f"FAILED: {type(e).__name__}: {e}"[:300]
 
 print(json.dumps(out, indent=1, default=str))

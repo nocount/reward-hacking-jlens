@@ -5,8 +5,14 @@ usage: p0_3_fit_jlens.py bench            # time dim_batch options on 2 prompts
 env: MODEL (default the base Qwen3.5-2B; Phase 4 passes a merged RL checkpoint), NAME (output stem,
      default qwen35_2b) -> runs/jlens/{NAME}_n{N}.pt
 """
-import json, os, sys, time
-import torch, jlens
+import json
+import os
+import sys
+import time
+
+import jlens
+import torch
+
 from rhjl.model import load_text_model
 
 prompts = [json.loads(l)["text"] for l in open("data/fit_prompts_fineweb.jsonl")]
